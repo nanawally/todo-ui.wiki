@@ -1,4 +1,4 @@
-Welcome to the todo-ui wiki!
+# Welcome to the todo-ui wiki!
 
 
 ### Reasoning behind migration from MongoDB to PostgreSQL
