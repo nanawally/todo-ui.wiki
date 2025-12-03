@@ -1,14 +1,42 @@
-# Welcome to the wiki for our ToDo application!
+# ToDo Application – Architecture and Design Decisions
 
-## Repos:
+### Linked Repositories:
+* [Frontend](https://github.com/nanawally/todo-ui)
+* [Authentication microservice](https://github.com/nanawally/Auth-microservice)
+* [ToDo microservice](https://github.com/nanawally/ToDo-microservice)
+* [Email microservice](https://github.com/nanawally/Email-microservice)
 
+## General Architectural Overview
+Our system consists of three independent backend microservices and a frontend:
 
+### Frontend (Next.js)
+Communicates with backend services via REST (credentials included).
+
+### Authentication Microservice (Spring Boot + Spring Security + PostgreSQL)
+Handles user registration, login/logout, JWT generation (authentication), user roles(authorization).
+
+### ToDo Microservice (Spring Boot + PostgreSQL)
+Manages tasks, deleted tasks, and tags.
+
+### Email Microservice (Spring Boot + RabbitMQ Listener)
+Sends emails triggered by domain events published to RabbitMQ.
 
 ## Reasoning behind migration from MongoDB to PostgreSQL
-SQL is better for handing users, while MongoDB is better suited to how we want to build our database. We felt it was more efficient to redo query syntax and other code for db migration of the ToDo ms, rather than attempt to use separate databases for users and todo lists.
+We originally implemented the ToDo microservice using MongoDB, but later migrated to PostgreSQL because the inherent rigid structure of an SQL database gives better security when handling users. In addition, using one shared relational database type across microservices simplifies backups, debugging, and the required relation between the application's users and their associated Tasks. The option of maintaining ToDo microservice as MongoDB-based while using PostgreSQL for users would have added complexity without giving meaningful benefit.
 
-## Reasoning behind a shared tags table
-If deletedtasks had been created straight in their table, it may have been more useful to have separate tables for tasks_tags and deletedtasks_tags. As it is - we need to be able to filter the deletedtasks table by it's tags, and be able to smoothly move tasks between the tasks and deletedtasks tables - we instead decided to have a shared tags table and utilize @SQLRestriction **(no longer accurate)** and tags_type to differ between tags connected to, essentially, tasks_id or deletedtasks_id.
+## Shared Tags Table – Design Rationale
+We need:
+* tasks to have tags
+* deleted tasks to have tags
+* the ability to filter deleted tasks by tag
+* move tasks between tables without losing tag history
+
+We considered separate tag tables (tasks_tags, deleted_tags) but this was rejected due to its unnecessary complexity.
+
+### Final Solution
+* We use one Tags table.
+* Each tag has a tag_type (ACTIVE, DELETED).
+* When a task moves from tasks → deletedtasks, its associated tags are cloned, updated to DELETED, and assigned to the new DeletedTask entity.
 
 ## Solving ID issues
 Rows cannot be "moved" from one table to another in SQL, as documents can be moved in MongoDB. Since each Task has an auto-generated UUID, and we "move" rows by mapping the Task-to-be-moved onto a new DeletedTask (and vice versa) where we keep the ID intact (so its associated tags can still be found), Hibernate throws errors when it attempts to reconcile creating an auto-generated ID with an ID being manually set in an object instance. To get around this, we remove all ID generation for DeletedTasks (as they are never created "as they are" anyway, all tasks start as Tasks), and move the generation of UUID for Tasks out of Entity and into the service layer. This way, we can choose to generate an ID only when a completely new Task is created, and not generate one when a "new" Task is created _from_ a DeletedTask.
