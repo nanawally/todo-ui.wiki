@@ -29,7 +29,7 @@ We need:
 * tasks to have tags
 * deleted tasks to have tags
 * the ability to filter deleted tasks by tag
-* move tasks between tables without losing tag history
+* **move tasks between tables without losing tag history**
 
 We considered separate tag tables (tasks_tags, deleted_tags) but this was rejected due to its unnecessary complexity.
 
@@ -39,7 +39,7 @@ We considered separate tag tables (tasks_tags, deleted_tags) but this was reject
 * When a task moves from tasks → deletedtasks, its associated tags are cloned, updated to DELETED, and assigned to the new DeletedTask entity.
 
 ## Solving ID Issues Between Task → DeletedTask
-SQL tables cannot “move” rows like MongoDB documents. A DeletedTask is not an updated Task — it’s a new row.
+In SQL, rows cannot be moved between tables like MongoDB documents. A DeletedTask is not an updated Task — it’s a new row.
 
 ### Problem
 * Tasks use an auto-generated UUID. When we “move” a task, we must preserve its ID so that its tags don’t break.
