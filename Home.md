@@ -38,14 +38,51 @@ We considered separate tag tables (tasks_tags, deleted_tags) but this was reject
 * Each tag has a tag_type (ACTIVE, DELETED).
 * When a task moves from tasks → deletedtasks, its associated tags are cloned, updated to DELETED, and assigned to the new DeletedTask entity.
 
-## Solving ID issues
-Rows cannot be "moved" from one table to another in SQL, as documents can be moved in MongoDB. Since each Task has an auto-generated UUID, and we "move" rows by mapping the Task-to-be-moved onto a new DeletedTask (and vice versa) where we keep the ID intact (so its associated tags can still be found), Hibernate throws errors when it attempts to reconcile creating an auto-generated ID with an ID being manually set in an object instance. To get around this, we remove all ID generation for DeletedTasks (as they are never created "as they are" anyway, all tasks start as Tasks), and move the generation of UUID for Tasks out of Entity and into the service layer. This way, we can choose to generate an ID only when a completely new Task is created, and not generate one when a "new" Task is created _from_ a DeletedTask.
+## Solving ID Issues Between Task → DeletedTask
+SQL tables cannot “move” rows like MongoDB documents. A DeletedTask is not an updated Task — it’s a new row.
 
-## Solving deleted tags issue
-When a task is moved from task table to deletedtask table, Hibernate automatically detects which tags are connected to the parent element and deletes them as well. In order to get around this, we create a new Entity called Tag. This allows us to use List<Tag>: much like how the Task's information gets mapped onto a new DeletedTask before the original Task is deleted, the List<Tag> associated with the Task is mapped onto a new List, has its TaskType changed from ACTIVE to DELETED, is connected to the new DeletedTask, and the original List<Tag> then deleted.
+### Problem
+* Tasks use an auto-generated UUID. When we “move” a task, we must preserve its ID so that its tags don’t break.
+* Hibernate throws errors if you try to manually set a UUID on an entity that has @GeneratedValue.
+
+### Solution
+* Remove @GeneratedValue from DeletedTask (DeletedTasks are always created from an existing Task).
+* Move UUID generation for Tasks into the service layer, not the entity.
+* New Task → generate UUID automatically.
+* DeletedTask → reuse existing ID.
+* Restored Task → reuse DeletedTask ID.
+
+## Preventing Hibernate From Deleting Tags Automatically
+When a Task was deleted, Hibernate cascaded the delete to associated Tags. Tags need to be kept associated with the same base task, whether it is in Task or DeletedTask table.
+
+### Solution
+* Dedicated Tag entity.
+* Implemented mapping logic:
+* Clone tags → retarget them to new parent (Task or DeletedTask).
+* Only remove original tags after safe reassignment.
 
 ## To OAuth2 or not to OAuth2, that is the question
-We wanted to use the bones of the Spring Security application we had already built in class to further build upon and make it a microservice. Since we managed to get it working by authenticating requests from the frontend and creating jwt tokens to send in return, we did not feel a need to use a third-party library for authentication.
+We considered OAuth2, but chose not to use it because:
+* The project already had a working JWT + Spring Security skeleton
+* Adding OAuth2 would add significant workload
+* For microservice/frontend authentication, JWT was sufficient
 
-## Frontend architecture
-We decided to not use any route.ts since we have a reasonably robust JWT and CORS implementation. Instead we will use services (_service -> taskservice.ts etc) where each .ts service file directly corresponds to a backend Controller. This way, we can collect multiple controller endpoints in one frontend endpoint (i.e., controller endpoints "/all", "/new", "/search/{id}" etc can all be called in the same page.tsx).
+Using JWT reduced development time and kept the architecture simple.
+
+## Frontend Architecture Decisions
+We decided not to use the route.ts functionality of Next.js.
+
+**Reasons:**
+* We already handle all auth logic in the backend
+* The frontend acts only as a client
+
+Instead, we use service modules. Each frontend “service” corresponds to a backend controller:
+* taskservice.ts
+* deletedTaskService.ts
+* adminService.ts
+
+**Benefits:**
+* Centralized API logic
+* Cleaner frontend code and architecture
+* Easier error handling
+* Easy refactoring if endpoints change
